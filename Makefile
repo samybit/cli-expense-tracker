@@ -26,6 +26,10 @@ data_dir:
 test: all
 	bash tests/run_tests.sh
 
+# Test the web page's calculations (needs Node.js)
+test-web: all
+	node --test tests/test_web.js
+
 # Clean up build files
 clean:
 	rm -f $(OBJS) $(TARGET)
