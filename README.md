@@ -1,14 +1,31 @@
-# Terminal Expense Tracker 📊
+# Financial Expense Tracker 📊
 [![C/C++ CI with Make](https://github.com/samybit/cli-expense-tracker/actions/workflows/make.yml/badge.svg)](https://github.com/samybit/cli-expense-tracker/actions/workflows/make.yml)
-[![Run on Replit](https://replit.com/badge/github/samybit/cli-expense-tracker)](https://replit.com/new/github/samybit/cli-expense-tracker)
 
-A robust, memory-safe command-line personal finance manager written entirely in C. 
+Record income and expenses, see each month's totals and net balance, and export everything to Excel.
 
-This project was built to demonstrate core computer science principles, including manual dynamic memory management, defensive programming, and binary file I/O operations.
+## 👉 Try it now
 
-## ✨ Features
+**[Open the web page](https://samybit.github.io/cli-expense-tracker/)**. There is nothing to install and no account is needed. It opens with made-up sample data, and anything you type stays in your own browser.
 
-* **Dynamic Memory Allocation:** Uses `malloc` and `realloc` to scale the transaction list infinitely while shrinking arrays upon deletion to conserve RAM.
+![The web page showing one month of sample entries, with income, expenses, net balance and totals by category](docs/screenshot.png)
+
+What you can do:
+* Add and delete income and expense entries
+* See total income, total expenses and net balance for each month
+* See totals by category
+* Sort entries by date or amount
+* Export all entries to a file that opens in Excel (CSV)
+
+## 💡 Two versions
+
+* **The original program** is written in C and runs in a terminal. The rest of this page is about it.
+* **The web page** is a separate JavaScript version of the same tool, made so anyone can try it. An automatic test gives both versions the same entries and checks that the results match.
+
+The C program was built to demonstrate core computer science principles, including manual dynamic memory management, defensive programming, and binary file I/O operations.
+
+## ✨ Features of the C program
+
+* **Dynamic Memory Allocation:** Uses `malloc` and `realloc` to grow the transaction list as needed, and shrinks it after deletions to save memory.
 * **Defensive Programming:** Strict input validation utilizing `strtol` and `strtod` to reject invalid numbers, plus checks for real calendar dates. If the save file is damaged, the program keeps a copy of it and recovers the entries it can still read.
 * **Binary File Persistence:** Saves after every added or deleted transaction, writing structs directly to disk using `fwrite` and `fread`.
 * **Custom QuickSort:** Manually implemented recursive QuickSort algorithm to order transactions by date or amount.
@@ -26,14 +43,16 @@ cli-expense-tracker/
 │   ├── transaction.c        # Data models, QuickSort, and array management
 │   ├── storage.c            # Binary File I/O operations
 │   └── utils.c              # Safe string parsing and validation wrappers
+├── docs/                    # The web page (HTML, CSS and JavaScript)
 ├── tests/
-│   └── run_tests.sh         # Automatic tests
+│   ├── run_tests.sh         # Automatic tests for the C program
+│   └── test_web.js          # Automatic tests for the web page
 ├── data/
 │   └── transactions.dat     # Auto-generated binary storage file
 └── Makefile                 # Compilation instructions
 ```
 
-## 🚀 Compilation & Installation
+## 🚀 Compilation & Installation (C program)
 
 **Prerequisites:** You must have a C compiler (like `gcc`) and `make` installed on your system.
 
@@ -52,6 +71,10 @@ cli-expense-tracker/
    ```bash
    ./expense_tracker
    ```
+
+You can also open the C program on Replit (you need to log in):
+
+[![Run on Replit](https://replit.com/badge/github/samybit/cli-expense-tracker)](https://replit.com/new/github/samybit/cli-expense-tracker)
 
 ## 💻 Usage Examples
 
@@ -92,6 +115,10 @@ Expenses by category:
 To build the program and run the automatic tests:
 ```bash
 make test
+```
+To test the web page's calculations (needs Node.js):
+```bash
+make test-web
 ```
 
 ## 🧹 Cleanup
