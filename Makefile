@@ -12,7 +12,7 @@ all: $(TARGET) data_dir
 
 # Link the objects to create the executable
 $(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
+	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS) -lm
 
 # Compile C files into object files
 %.o: %.c
@@ -21,6 +21,10 @@ $(TARGET): $(OBJS)
 # Ensure the data directory exists for the save file
 data_dir:
 	mkdir -p data
+
+# Build, then run the automatic tests (they never touch your data folder)
+test: all
+	bash tests/run_tests.sh
 
 # Clean up build files
 clean:

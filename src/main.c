@@ -4,6 +4,14 @@
 #include "utils.h"
 #include "storage.h"
 
+#ifdef _WIN32
+#include <direct.h>
+#define make_folder(name) _mkdir(name)
+#else
+#include <sys/stat.h>
+#define make_folder(name) mkdir(name, 0755)
+#endif
+
 int main()
 {
     TransactionList my_list;
@@ -12,14 +20,16 @@ int main()
     const char *DATA_FILE = "data/transactions.dat";
 
     // --- LOAD ON STARTUP ---
-    load_transactions(&my_list, DATA_FILE);
+    make_folder("data"); // Does nothing if the folder is already there
+    if (!load_transactions(&my_list, DATA_FILE))
+    {
+        // Stop here, so we never save over a file we could not read
+        free_transaction_list(&my_list);
+        return 1;
+    }
 
     // Calculate the next ID to use based on loaded data
-    int current_id = 1;
-    if (my_list.count > 0)
-    {
-        current_id = my_list.items[my_list.count - 1].id + 1;
-    }
+    int current_id = next_transaction_id(&my_list);
 
     int choice = 0;
 
@@ -52,13 +62,19 @@ int main()
 
             printf("Enter date (YYYY-MM-DD): ");
             read_string(date, sizeof(date));
+            while (!is_valid_date(date))
+            {
+                printf("Invalid date. Please use YYYY-MM-DD, for example 2026-02-24: ");
+                read_string(date, sizeof(date));
+            }
 
             printf("Enter amount: ");
-            // Ensure the user enters a valid positive number
-            while (!read_double(&amount) || amount < 0)
+            // Ensure the user enters a valid positive number with no more than 2 decimals
+            while (!read_double(&amount) || !is_valid_amount(amount) || !has_two_decimals(amount))
             {
-                printf("Invalid amount. Please enter a valid positive number: ");
+                printf("Invalid amount. Please enter a valid positive number like 1500 or 150.50: ");
             }
+            amount = round_money(amount);
 
             printf("Enter type (0 for INCOME, 1 for EXPENSE): ");
             // Ensure the user enters 0 or 1
@@ -77,6 +93,7 @@ int main()
             Transaction new_t = create_transaction(current_id++, date, amount, type, category, desc);
             add_transaction(&my_list, new_t);
             printf("Transaction added successfully!\n");
+            save_transactions(&my_list, DATA_FILE); // Save now, so closing the window loses nothing
         }
         else if (choice == 2)
         {
@@ -94,6 +111,7 @@ int main()
             }
 
             delete_transaction(&my_list, id_to_delete);
+            save_transactions(&my_list, DATA_FILE);
         }
         else if (choice == 4)
         {
@@ -152,7 +170,10 @@ int main()
     }
 
     // --- SAVE BEFORE EXIT ---
-    save_transactions(&my_list, DATA_FILE);
+    if (save_transactions(&my_list, DATA_FILE))
+    {
+        printf("Successfully saved %d transactions.\n", my_list.count);
+    }
 
     // Memory cleanup
     free_transaction_list(&my_list);

@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include <strings.h> // strcasecmp
 #include <stdlib.h>
 #include "transaction.h"
 #include "utils.h"
@@ -36,7 +37,7 @@ void print_transaction(const Transaction *t)
     printf("ID: %d | Date: %s | Amount: %.2f | Type: %s | Cat: %s | Desc: %s\n",
            t->id,
            t->date,
-           t->amount,
+           round_money(t->amount),
            (t->type == INCOME) ? "INCOME" : "EXPENSE",
            t->category,
            t->description);
@@ -104,7 +105,7 @@ void print_all_transactions(const TransactionList *list)
                "%-10.2f" COLOR_RESET " | %s%-9s" COLOR_RESET " | %-15s | %-20s\n",
                t->id,
                t->date,
-               color, t->amount, // Colorize amount
+               color, round_money(t->amount), // Colorize amount
                color, type_str,  // Colorize type
                t->category,
                t->description);
@@ -174,11 +175,86 @@ void delete_transaction(TransactionList *list, int id)
     }
 }
 
+// The next free ID is the highest one + 1.
+// (The last item is not always the highest, because the list can be sorted.)
+int next_transaction_id(const TransactionList *list)
+{
+    int highest = 0;
+    for (int i = 0; i < list->count; i++)
+    {
+        if (list->items[i].id > highest)
+        {
+            highest = list->items[i].id;
+        }
+    }
+    return highest + 1;
+}
+
+// Finds the year and month of a transaction. Returns 0 if the date makes no sense.
+static int get_year_month(const Transaction *t, int *year, int *month)
+{
+    int day;
+    if (sscanf(t->date, "%d-%d-%d", year, month, &day) != 3)
+    {
+        return 0;
+    }
+    return *year >= 1900 && *year <= 2100 && *month >= 1 && *month <= 12;
+}
+
+// Should this transaction be counted in this month?
+static int is_in_month(const Transaction *t, int target_year, int target_month)
+{
+    int year, month;
+    return is_valid_amount(t->amount) &&
+           get_year_month(t, &year, &month) &&
+           year == target_year && month == target_month;
+}
+
+// Adds up one month per category. "Food" and "food" count as the same category.
+static void print_category_totals(const TransactionList *list, int year, int month, TransactionType type)
+{
+    printf("%s by category:\n", (type == INCOME) ? "Income" : "Expenses");
+
+    for (int i = 0; i < list->count; i++)
+    {
+        const Transaction *t = &list->items[i];
+        if (t->type != type || !is_in_month(t, year, month))
+        {
+            continue;
+        }
+
+        // Add up every entry of this category. If an earlier entry has the
+        // same category, it was already printed, so skip it.
+        long long total = 0;
+        int already_printed = 0;
+        for (int j = 0; j < list->count; j++)
+        {
+            const Transaction *other = &list->items[j];
+            if (other->type == type && is_in_month(other, year, month) &&
+                strcasecmp(other->category, t->category) == 0)
+            {
+                if (j < i)
+                {
+                    already_printed = 1;
+                    break;
+                }
+                total += to_cents(other->amount);
+            }
+        }
+
+        if (!already_printed)
+        {
+            printf("  %-15s %.2f\n", (t->category[0] == '\0') ? "(no category)" : t->category, total / 100.0);
+        }
+    }
+}
+
 void monthly_summary(const TransactionList *list, int target_year, int target_month)
 {
-    double total_income = 0.0;
-    double total_expense = 0.0;
-    int match_count = 0;
+    long long total_income = 0;  // In cents
+    long long total_expense = 0; // In cents
+    int income_count = 0;
+    int expense_count = 0;
 
     printf("\n--- Summary for %04d-%02d ---\n", target_year, target_month);
     printf("%-12s | %-10s | %-9s | %-15s\n", "Date", "Amount", "Type", "Category");
@@ -186,48 +262,64 @@ void monthly_summary(const TransactionList *list, int target_year, int target_mo
 
     for (int i = 0; i < list->count; i++)
     {
-        Transaction *t = &list->items[i];
-        int year, month, day;
+        const Transaction *t = &list->items[i];
 
-        // Parse the "YYYY-MM-DD" string into integer variables
-        if (sscanf(t->date, "%d-%d-%d", &year, &month, &day) == 3)
+        // Filter by the requested month and year
+        if (is_in_month(t, target_year, target_month))
         {
+            printf("%-12s | %-10.2f | %-9s | %-15s\n",
+                   t->date,
+                   round_money(t->amount),
+                   (t->type == INCOME) ? "INCOME" : "EXPENSE",
+                   t->category);
 
-            // Filter by the requested month and year
-            if (year == target_year && month == target_month)
+            // Calculate totals
+            if (t->type == INCOME)
             {
-                printf("%-12s | %-10.2f | %-9s | %-15s\n",
-                       t->date,
-                       t->amount,
-                       (t->type == INCOME) ? "INCOME" : "EXPENSE",
-                       t->category);
-
-                // Calculate totals
-                if (t->type == INCOME)
-                {
-                    total_income += t->amount;
-                }
-                else
-                {
-                    total_expense += t->amount;
-                }
-                match_count++;
+                total_income += to_cents(t->amount);
+                income_count++;
+            }
+            else
+            {
+                total_expense += to_cents(t->amount);
+                expense_count++;
             }
         }
     }
 
-    if (match_count == 0)
+    if (income_count + expense_count == 0)
     {
         printf("No transactions found for this month.\n");
     }
     else
     {
         printf("----------------------------------------------------\n");
-        printf("Total Income:  +%.2f\n", total_income);
-        printf("Total Expense: -%.2f\n", total_expense);
-        printf("Net Balance:    %.2f\n", total_income - total_expense);
+        printf("Total Income:  +%.2f\n", total_income / 100.0);
+        printf("Total Expense: -%.2f\n", total_expense / 100.0);
+        printf("Net Balance:    %.2f\n", (total_income - total_expense) / 100.0);
+        printf("----------------------------------------------------\n");
+        if (income_count > 0)
+        {
+            print_category_totals(list, target_year, target_month, INCOME);
+        }
+        if (expense_count > 0)
+        {
+            print_category_totals(list, target_year, target_month, EXPENSE);
+        }
     }
     printf("----------------------------------------------------\n");
+
+    // Older versions accepted wrong dates and amounts. Never leave them out silently.
+    for (int i = 0; i < list->count; i++)
+    {
+        const Transaction *t = &list->items[i];
+        int year, month;
+        if (!is_valid_amount(t->amount) || !get_year_month(t, &year, &month))
+        {
+            printf("Warning: ID %d is not counted in any month (date \"%s\", amount %.2f). Delete it and add it again.\n",
+                   t->id, t->date, t->amount);
+        }
+    }
 }
 
 // === Sorting logic ===

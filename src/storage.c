@@ -1,81 +1,165 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <errno.h>
 #include "storage.h"
 #include "utils.h"
 
-void save_transactions(const TransactionList *list, const char *filename)
+int save_transactions(const TransactionList *list, const char *filename)
 {
-    FILE *file = fopen(filename, "wb");
+    // Write to a temporary file first. The real file is replaced only when
+    // everything was written, so a crash in the middle cannot destroy it.
+    char temp_name[300];
+    snprintf(temp_name, sizeof(temp_name), "%s.tmp", filename);
+
+    FILE *file = fopen(temp_name, "wb");
     if (file == NULL)
     {
-        printf("Error: Could not open file %s for saving.\n", filename);
-        return;
+        printf(COLOR_RED "Error: NOT saved. Could not open %s for saving." COLOR_RESET "\n", temp_name);
+        return 0;
     }
 
     // 1. Write the number of transactions first
-    fwrite(&list->count, sizeof(int), 1, file);
+    int ok = fwrite(&list->count, sizeof(int), 1, file) == 1;
 
     // 2. Write the entire array of structs in one single command
-    if (list->count > 0)
+    if (ok && list->count > 0)
     {
-        fwrite(list->items, sizeof(Transaction), list->count, file);
+        ok = fwrite(list->items, sizeof(Transaction), list->count, file) == (size_t)list->count;
     }
 
-    fclose(file);
-    printf("Successfully saved %d transactions.\n", list->count);
+    // fclose can also fail, for example when the disk is full
+    if (fclose(file) != 0)
+    {
+        ok = 0;
+    }
+
+#ifdef _WIN32
+    if (ok)
+    {
+        remove(filename); // On Windows, rename does not replace an existing file
+    }
+#endif
+
+    if (!ok || rename(temp_name, filename) != 0)
+    {
+        printf(COLOR_RED "Error: NOT saved. Could not write %s." COLOR_RESET "\n", filename);
+        return 0;
+    }
+    return 1;
 }
 
-void load_transactions(TransactionList *list, const char *filename)
+// Checks that a record read from the file is a real transaction and not random bytes
+static int is_readable_record(const Transaction *t)
+{
+    return t->id > 0 && t->id < INT_MAX &&
+           (t->type == INCOME || t->type == EXPENSE) &&
+           memchr(t->date, '\0', sizeof(t->date)) != NULL &&
+           memchr(t->category, '\0', sizeof(t->category)) != NULL &&
+           memchr(t->description, '\0', sizeof(t->description)) != NULL;
+}
+
+// Renames a damaged file so it is never overwritten. Returns 1 on success.
+static int keep_damaged_file(const char *filename)
+{
+    char backup_name[300];
+
+    // Find a name that is not used yet
+    for (int n = 1; n < 1000; n++)
+    {
+        snprintf(backup_name, sizeof(backup_name), "%s.damaged-%d", filename, n);
+        FILE *existing = fopen(backup_name, "rb");
+        if (existing != NULL)
+        {
+            fclose(existing);
+            continue;
+        }
+        if (rename(filename, backup_name) != 0)
+        {
+            return 0;
+        }
+        printf("The damaged file was kept as %s\n", backup_name);
+        return 1;
+    }
+    return 0;
+}
+
+int load_transactions(TransactionList *list, const char *filename)
 {
     FILE *file = fopen(filename, "rb");
     if (file == NULL)
     {
-        return;
+        if (errno == ENOENT)
+        {
+            return 1; // No file yet: this is the first run
+        }
+        printf(COLOR_RED "Error: %s exists but could not be opened." COLOR_RESET "\n", filename);
+        return 0;
     }
 
+    fseek(file, 0, SEEK_END);
+    long file_size = ftell(file);
+    rewind(file);
+
+    if (file_size == 0)
+    {
+        fclose(file);
+        return 1; // Empty file: nothing to load and nothing to lose
+    }
+
+    // 1. Read how many transactions the file says it has
     int file_count = 0;
+    int damaged = fread(&file_count, sizeof(int), 1, file) != 1;
 
-    // 1. Check if fread actually read 1 item successfully
-    if (fread(&file_count, sizeof(int), 1, file) != 1)
+    // 2. Read the transactions one by one and keep every good one
+    Transaction t;
+    while (fread(&t, sizeof(Transaction), 1, file) == 1)
     {
-        fprintf(stderr, "Warning: Data file is empty or unreadable.\n");
-        fclose(file);
-        return;
-    }
-
-    // 2. Prevent massive memory allocations from corrupted files
-    if (file_count < 0 || file_count > 100000)
-    {
-        fprintf(stderr, "Error: Data file is corrupted (invalid transaction count: %d).\n", file_count);
-        fclose(file);
-        return;
-    }
-
-    while (list->capacity < file_count)
-    {
-        list->capacity *= 2;
-        Transaction *temp = (Transaction *)realloc(list->items, list->capacity * sizeof(Transaction));
-        if (temp == NULL)
+        if (is_readable_record(&t))
         {
-            fprintf(stderr, "Critical Error: Out of memory during file load!\n");
-            exit(EXIT_FAILURE);
+            add_transaction(list, t);
         }
-        list->items = temp;
     }
-
-    if (file_count > 0)
-    {
-        // 3. Ensure the file actually contains as much data as it claims
-        size_t read_items = fread(list->items, sizeof(Transaction), file_count, file);
-        if (read_items != (size_t)file_count)
-        {
-            fprintf(stderr, "Warning: File size mismatch. Expected %d, got %zu. File may be truncated.\n", file_count, read_items);
-        }
-        list->count = read_items; // Only accept what we actually successfully read
-    }
-
     fclose(file);
+
+    // 3. The count and the file size must both match what we really read
+    long expected_size = (long)(sizeof(int) + list->count * sizeof(Transaction));
+    if (file_count != list->count || file_size != expected_size)
+    {
+        damaged = 1;
+    }
+
+    if (damaged)
+    {
+        printf(COLOR_RED "Warning: your save file is damaged." COLOR_RESET "\n");
+        if (!keep_damaged_file(filename))
+        {
+            printf(COLOR_RED "Error: could not keep a copy of it, so nothing was changed." COLOR_RESET "\n");
+            return 0;
+        }
+        printf("Recovered %d transactions. Please check them.\n", list->count);
+        return save_transactions(list, filename);
+    }
+
     printf("Loaded %d transactions from file.\n", list->count);
+    return 1;
+}
+
+// Writes text in quotes. A quote inside the text is written twice,
+// which is how Excel expects it.
+static void write_csv_text(FILE *file, const char *text)
+{
+    fputc('"', file);
+    for (int i = 0; text[i] != '\0'; i++)
+    {
+        if (text[i] == '"')
+        {
+            fputc('"', file);
+        }
+        fputc(text[i], file);
+    }
+    fputc('"', file);
 }
 
 void export_to_csv(const TransactionList *list, const char *filename)
@@ -95,15 +179,18 @@ void export_to_csv(const TransactionList *list, const char *filename)
     {
         Transaction *t = &list->items[i];
 
-        // We wrap category and description in quotes to prevent user-entered
-        // commas from breaking the CSV columns.
-        fprintf(file, "%d,%s,%.2f,%s,\"%s\",\"%s\"\n",
+        fprintf(file, "%d,%s,%.2f,%s,",
                 t->id,
                 t->date,
-                t->amount,
-                (t->type == INCOME) ? "INCOME" : "EXPENSE",
-                t->category,
-                t->description);
+                round_money(t->amount),
+                (t->type == INCOME) ? "INCOME" : "EXPENSE");
+
+        // We wrap category and description in quotes to prevent user-entered
+        // commas from breaking the CSV columns.
+        write_csv_text(file, t->category);
+        fputc(',', file);
+        write_csv_text(file, t->description);
+        fputc('\n', file);
     }
 
     fclose(file);

@@ -18,6 +18,10 @@ jobs:
     - name: Build the project
       run: make
 
-    # Step 3: Run clean command to ensure it works
+    # Step 3: Run the automatic tests
+    - name: Run tests
+      run: make test
+
+    # Step 4: Run clean command to ensure it works
     - name: Verify Clean up
       run: make clean

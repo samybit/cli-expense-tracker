@@ -9,10 +9,10 @@ This project was built to demonstrate core computer science principles, includin
 ## ✨ Features
 
 * **Dynamic Memory Allocation:** Uses `malloc` and `realloc` to scale the transaction list infinitely while shrinking arrays upon deletion to conserve RAM.
-* **Defensive Programming:** Strict input validation utilizing `strtol` and `strtod` to prevent crashes from invalid data types, alongside safeguards against corrupted binary data files.
-* **Binary File Persistence:** Fast, automated saving and loading of structs directly to/from disk using `fwrite` and `fread`.
+* **Defensive Programming:** Strict input validation utilizing `strtol` and `strtod` to reject invalid numbers, plus checks for real calendar dates. If the save file is damaged, the program keeps a copy of it and recovers the entries it can still read.
+* **Binary File Persistence:** Saves after every added or deleted transaction, writing structs directly to disk using `fwrite` and `fread`.
 * **Custom QuickSort:** Manually implemented recursive QuickSort algorithm to order transactions by date or amount.
-* **Data Analysis:** Generates calculated monthly summaries isolating net balances.
+* **Data Analysis:** Monthly summary with total income, total expenses, net balance and totals per category.
 
 ## 🛠️ Project Structure
 
@@ -26,6 +26,8 @@ cli-expense-tracker/
 │   ├── transaction.c        # Data models, QuickSort, and array management
 │   ├── storage.c            # Binary File I/O operations
 │   └── utils.c              # Safe string parsing and validation wrappers
+├── tests/
+│   └── run_tests.sh         # Automatic tests
 ├── data/
 │   └── transactions.dat     # Auto-generated binary storage file
 └── Makefile                 # Compilation instructions
@@ -81,6 +83,15 @@ Total Income:  +0.00
 Total Expense: -150.50
 Net Balance:    -150.50
 ----------------------------------------------------
+Expenses by category:
+  Groceries       150.50
+----------------------------------------------------
+```
+
+## ✅ Tests
+To build the program and run the automatic tests:
+```bash
+make test
 ```
 
 ## 🧹 Cleanup

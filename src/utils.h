@@ -15,4 +15,15 @@ void read_string(char *buffer, int max_length);
 int read_int(int *result);
 int read_double(double *result);
 
+// Largest amount we accept for one transaction
+#define MAX_AMOUNT 999999999.99
+
+int is_valid_date(const char *date);
+int is_valid_amount(double amount);
+int has_two_decimals(double amount);
+
+// Money is added up in whole cents (piasters), so totals always match the lines shown
+long long to_cents(double amount);
+double round_money(double amount);
+
 #endif
